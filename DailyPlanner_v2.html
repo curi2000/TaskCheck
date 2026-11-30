@@ -82,8 +82,9 @@ td.hourlabel:hover{background:#f7faff}
 .monly{display:none}
 
 /* ───── 입력 모달 (PC: 가운데 팝업 / 모바일: 하단 시트) ───── */
-#modal{display:none;position:fixed;inset:0;background:rgba(15,30,55,.5);z-index:50;align-items:center;justify-content:center;padding:16px}
-#modal.on{display:flex}
+#modal,#delModal{display:none;position:fixed;inset:0;background:rgba(15,30,55,.5);z-index:50;align-items:center;justify-content:center;padding:16px}
+#delModal{z-index:60}
+#modal.on,#delModal.on{display:flex}
 .box{background:#fff;border-radius:18px;padding:20px;width:100%;max-width:380px;box-shadow:0 20px 50px rgba(0,0,0,.25);max-height:92vh;overflow-y:auto}
 .grip{display:none;width:44px;height:5px;border-radius:3px;background:#cbd5e0;margin:0 auto 14px}
 .box h4{color:var(--navy);margin-bottom:6px;font-size:18px}
@@ -114,6 +115,11 @@ td.hourlabel:hover{background:#f7faff}
 #bDel{background:#fff0f0;color:#e53e3e;display:none}
 #bCancel{background:#edf2f7;color:var(--text)}
 .btns button:active{transform:scale(.97)}
+.dlist{display:flex;flex-direction:column;gap:8px;margin-top:16px}
+.dlist button{height:52px;border-radius:14px;font-weight:700;font-size:15px;background:#fff0f0;color:#e53e3e}
+.dlist button.cn{background:#edf2f7;color:var(--text)}
+.dlist button:active{transform:scale(.97)}
+.ddesc{font-size:13px;color:var(--muted);line-height:1.5;margin-top:4px}
 
 /* ───── 모바일 레이아웃 ───── */
 @media(max-width:768px){
@@ -187,7 +193,7 @@ td.hourlabel:hover{background:#f7faff}
   .fab:active{transform:scale(.92)}
 
   /* 하단 시트 */
-  #modal{align-items:flex-end;padding:0}
+  #modal,#delModal{align-items:flex-end;padding:0}
   .box{max-width:none;border-radius:24px 24px 0 0;padding:12px 18px calc(18px + var(--safe-b));animation:up .25s ease-out}
   .grip{display:block}
   @keyframes up{from{transform:translateY(100%)}to{transform:none}}
@@ -277,6 +283,19 @@ td.hourlabel:hover{background:#f7faff}
   </div>
 </div>
 
+<div id="delModal">
+  <div class="box">
+    <div class="grip"></div>
+    <h4>반복 일정 삭제</h4>
+    <p class="ddesc" id="delDesc"></p>
+    <div class="dlist">
+      <button id="dOne"></button>
+      <button id="dFrom"></button>
+      <button id="dCancel" class="cn">취소</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const H0 = 5, H1 = 23;                         // 05:00 ~ 24:00 (마지막 칸 23시)
 const DK = ['일','월','화','수','목','금','토'];
@@ -321,9 +340,13 @@ dateIn.onchange = () => { if (dateIn.value) setDate(parse(dateIn.value)); };
 mDateIn.onchange = () => { if (mDateIn.value) setDate(parse(mDateIn.value)); };
 
 // ── 해당 날짜에 일정이 적용되는지 (일회성 + 반복 요일) ──
+const isRep = t => !!(t.repeat && t.repeat.length);
 function onDate(t, ds){
-  const wd = parse(ds).getDay();
-  return t.repeat && t.repeat.length ? (ds >= t.date && t.repeat.includes(wd)) : t.date === ds;
+  if (!isRep(t)) return t.date === ds;
+  if (ds < t.date) return false;
+  if (t.until && ds > t.until) return false;               // 반복 종료일 이후는 표시 안 함
+  if (t.skip && t.skip.includes(ds)) return false;         // "이 날짜만 삭제"한 날
+  return t.repeat.includes(parse(ds).getDay());
 }
 // 시작 칸: 해당 시간에 시작하는 일정
 function tasksFor(ds, hour){
@@ -335,21 +358,41 @@ function contFor(ds, hour){
 }
 
 // ── 연장 / 축소 (+1h / -1h 버튼) ──
-function extend(id, delta){
+const colRef = () => db.collection('users').doc(user.uid).collection('dailyTasks');
+const fmtMD = s => { const d = parse(s); return `${d.getMonth()+1}/${d.getDate()}`; };
+
+// 반복 일정은 "from 날짜부터"만 변경하고, 이전 기록은 그대로 보존
+//  - 기존 일정: until = from 전날 로 종료
+//  - 새 일정: from 날짜부터 변경된 내용으로 시작 (from 이후의 완료 기록/제외일/종료일은 이어받음)
+async function applyFrom(t, from, changes){
+  if (!isRep(t) || from <= t.date) return colRef().doc(t.id).set(changes, { merge: true });  // 남길 과거가 없으면 그대로 수정
+  const prev = ymd(addDays(parse(from), -1));
+  const nd = { text: t.text, hour: t.hour, endHour: endOf(t), repeat: t.repeat, ...changes, date: from };
+  if (nd.repeat && nd.repeat.length) {
+    if (t.until) nd.until = t.until;
+    const sk = (t.skip || []).filter(d => d >= from);
+    if (sk.length) nd.skip = sk;
+  }
+  const done = {};
+  Object.entries(t.done || {}).forEach(([k, v]) => { if (k >= from) done[k] = v; });
+  const b = db.batch();
+  b.update(colRef().doc(t.id), { until: (t.until && t.until < prev) ? t.until : prev });
+  b.set(colRef().doc(), { ...nd, done, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+  return b.commit();
+}
+function extend(id, delta, ds){
   const t = tasks.find(x => x.id === id); if (!t) return;
   const ne = Math.max(t.hour + 1, Math.min(H1 + 1, endOf(t) + delta));
   if (ne === endOf(t)) return;
-  db.collection('users').doc(user.uid).collection('dailyTasks').doc(id)
-    .set({ endHour: ne }, { merge: true })
-    .catch(e => alert('저장 실패: ' + e.message));
+  applyFrom(t, ds, { endHour: ne }).catch(e => alert('저장 실패: ' + e.message));
 }
 // 블록의 마지막 칸에서만 연장/축소 버튼 표시
 function isLastSlot(t, hour){ return endOf(t) - 1 === hour; }
-function xbHtml(t, hour, mobile){
+function xbHtml(t, hour, mobile, ds){
   if (!isLastSlot(t, hour)) return '';
   const canShrink = endOf(t) - t.hour > 1, canGrow = endOf(t) <= H1;
-  const btns = (canShrink ? `<button type="button" onclick="event.stopPropagation();extend('${t.id}',-1)" aria-label="1시간 줄이기">－1h</button>` : '')
-             + (canGrow ? `<button type="button" onclick="event.stopPropagation();extend('${t.id}',1)" aria-label="1시간 늘리기">＋1h</button>` : '');
+  const btns = (canShrink ? `<button type="button" onclick="event.stopPropagation();extend('${t.id}',-1,'${ds}')" aria-label="1시간 줄이기">－1h</button>` : '')
+             + (canGrow ? `<button type="button" onclick="event.stopPropagation();extend('${t.id}',1,'${ds}')" aria-label="1시간 늘리기">＋1h</button>` : '');
   if (!btns) return '';
   return mobile ? `<div class="xrow">${btns}</div>` : `<span class="xb">${btns}</span>`;
 }
@@ -363,13 +406,13 @@ function taskHtml(t, ds, hour){
   const rg = rangeTxt(t);
   return `<div class="t ${rep?'rep':''} ${done?'done':''}" onclick="event.stopPropagation();openModal('${ds}',${t.hour},'${t.id}')">
     <input type="checkbox" ${done?'checked':''} onclick="event.stopPropagation()" onchange="toggleDone('${t.id}','${ds}',this.checked)">
-    <span class="tx">${rep?'🔁 ':''}${esc(t.text)}</span>${rg?`<span class="rg">${rg}</span>`:''}${tm?`<span class="tm">${tm}</span>`:''}${xbHtml(t, hour, false)}</div>`;
+    <span class="tx">${rep?'🔁 ':''}${esc(t.text)}</span>${rg?`<span class="rg">${rg}</span>`:''}${tm?`<span class="tm">${tm}</span>`:''}${xbHtml(t, hour, false, ds)}</div>`;
 }
 function contHtml(t, ds, hour){
   const done = t.done && t.done[ds];
   const rep = t.repeat && t.repeat.length;
   return `<div class="t cont ${rep?'rep':''} ${done?'done':''}" onclick="event.stopPropagation();openModal('${ds}',${t.hour},'${t.id}')">
-    <span class="tx">↳ 계속 (${esc(t.text)})</span>${xbHtml(t, hour, false)}</div>`;
+    <span class="tx">↳ 계속 (${esc(t.text)})</span>${xbHtml(t, hour, false, ds)}</div>`;
 }
 function renderDesktop(){
   const days = [base, addDays(base,1)].map(d => ({ d, ds: ymd(d) }));
@@ -400,7 +443,7 @@ function cardHtml(t, ds, hour){
   return `<div class="card ${rep?'rep':''} ${d?'done':''}" onclick="event.stopPropagation()">
     <button class="ck" aria-label="완료 체크" onclick="toggleDone('${t.id}','${ds}',${!d})"><span>${CHECK}</span></button>
     <div class="ct" onclick="openModal('${ds}',${t.hour},'${t.id}')">
-      <div class="tx">${esc(t.text)}</div>${meta?`<div class="meta">${meta}</div>`:''}${xbHtml(t, hour, true)}
+      <div class="tx">${esc(t.text)}</div>${meta?`<div class="meta">${meta}</div>`:''}${xbHtml(t, hour, true, ds)}
     </div></div>`;
 }
 function contCardHtml(t, ds, hour){
@@ -409,7 +452,7 @@ function contCardHtml(t, ds, hour){
   return `<div class="card cont ${rep?'rep':''} ${d?'done':''}" onclick="event.stopPropagation()">
     <div class="ck" aria-hidden="true">↳</div>
     <div class="ct" onclick="openModal('${ds}',${t.hour},'${t.id}')">
-      <div class="tx">계속 (${esc(t.text)})</div>${xbHtml(t, hour, true)}
+      <div class="tx">계속 (${esc(t.text)})</div>${xbHtml(t, hour, true, ds)}
     </div></div>`;
 }
 function renderMobile(){
@@ -490,7 +533,7 @@ dayPick.onclick = e => {
   e.target.classList.toggle('sel');
 };
 function paintDays(){ [...dayPick.children].forEach(s => s.classList.toggle('sel', ctx.repDays.has(+s.dataset.d))); }
-function updDateLb(){ mDateLb.textContent = mRep.checked ? '시작 날짜' : '날짜'; }
+function updDateLb(){ mDateLb.textContent = !mRep.checked ? '날짜' : (ctx.fromMode ? '이 날짜부터 적용' : '시작 날짜'); }
 mRep.onchange = () => {
   dayPick.classList.toggle('on', mRep.checked);
   updDateLb();
@@ -499,8 +542,10 @@ mRep.onchange = () => {
 
 function openModal(ds, hour, id){
   const t = id ? tasks.find(x => x.id === id) : null;
-  ctx = { id: id || null, date: t ? t.date : ds, repDays: new Set(t && t.repeat ? t.repeat : []) };
-  mTitle.textContent = t ? '할일 수정' : `${ds.slice(5).replace('-','/')} 할일 추가`;
+  const fromMode = !!(t && isRep(t));          // 반복 일정 수정 = 보고 있는 날짜부터 적용
+  ctx = { id: id || null, date: t ? (fromMode ? ds : t.date) : ds, viewDate: ds, fromMode,
+          repDays: new Set(t && t.repeat ? t.repeat : []) };
+  mTitle.textContent = t ? (fromMode ? `반복 일정 수정 (${fmtMD(ds)}부터)` : '할일 수정') : `${ds.slice(5).replace('-','/')} 할일 추가`;
   mText.value = t ? t.text : '';
   setModalDate(ctx.date);
   // 시작/종료 시간 초기화 (새 일정은 1시간짜리)
@@ -532,19 +577,56 @@ bSave.onclick = async () => {
   if (!text) { mText.focus(); return; }
   if (mRep.checked && !ctx.repDays.size) { alert('반복할 요일을 선택하세요.'); return; }
   const data = { text, hour: curHour, endHour: curEnd, date: curDate, repeat: mRep.checked ? [...ctx.repDays].sort() : [] };
-  const col = db.collection('users').doc(user.uid).collection('dailyTasks');
   try {
-    if (ctx.id) await col.doc(ctx.id).set(data, { merge: true });
-    else await col.add({ ...data, done: {}, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+    if (ctx.id) {
+      const t = tasks.find(x => x.id === ctx.id);
+      if (!t) { closeModal(); return; }
+      const unchanged = t.text === data.text && t.hour === data.hour && endOf(t) === data.endHour
+        && JSON.stringify(t.repeat || []) === JSON.stringify(data.repeat)
+        && (ctx.fromMode ? curDate === ctx.viewDate : curDate === t.date);
+      if (!unchanged) await applyFrom(t, curDate, data);
+    } else await colRef().add({ ...data, done: {}, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
     closeModal();
   } catch(e){ alert('저장 실패: ' + e.message); }
 };
 bDel.onclick = async () => {
-  const t = tasks.find(x => x.id === ctx.id);
-  const msg = t && t.repeat && t.repeat.length ? '반복 할일입니다. 모든 날짜에서 삭제할까요?' : '삭제할까요?';
-  if (!confirm(msg)) return;
-  try { await db.collection('users').doc(user.uid).collection('dailyTasks').doc(ctx.id).delete(); closeModal(); }
+  const t = tasks.find(x => x.id === ctx.id); if (!t) return;
+  if (isRep(t)) { openDel(t); return; }          // 반복 일정은 선택 창
+  if (!confirm('삭제할까요?')) return;
+  try { await colRef().doc(ctx.id).delete(); closeModal(); }
   catch(e){ alert('삭제 실패: ' + e.message); }
+};
+
+// ── 반복 일정 삭제 선택: 하루만 / 이 날짜부터 ──
+function closeDel(){ delModal.classList.remove('on'); }
+function openDel(t){
+  const md = fmtMD(ctx.viewDate);
+  dOne.textContent = `${md} 하루만 삭제`;
+  dFrom.textContent = `${md}부터 모두 삭제`;
+  delDesc.textContent = ctx.viewDate <= t.date
+    ? `${md}이(가) 반복의 첫 날이라 '부터 모두 삭제'를 누르면 일정 전체가 삭제됩니다.`
+    : `${md} 이전의 기록은 그대로 남습니다.`;
+  delModal.classList.add('on');
+}
+dCancel.onclick = closeDel;
+delModal.onclick = e => { if (e.target === delModal) closeDel(); };
+dOne.onclick = async () => {
+  try {
+    await colRef().doc(ctx.id).update({ skip: firebase.firestore.FieldValue.arrayUnion(ctx.viewDate) });
+    closeDel(); closeModal();
+  } catch(e){ alert('삭제 실패: ' + e.message); }
+};
+dFrom.onclick = async () => {
+  const t = tasks.find(x => x.id === ctx.id); if (!t) return;
+  const v = ctx.viewDate;
+  try {
+    if (v <= t.date) await colRef().doc(t.id).delete();
+    else {
+      const prev = ymd(addDays(parse(v), -1));
+      await colRef().doc(t.id).update({ until: (t.until && t.until < prev) ? t.until : prev });
+    }
+    closeDel(); closeModal();
+  } catch(e){ alert('삭제 실패: ' + e.message); }
 };
 
 // ── 좌우 스와이프로 어제/내일 이동 (모바일) ──
