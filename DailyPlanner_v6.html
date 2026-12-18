@@ -343,7 +343,7 @@ let user = null, tasks = [], base = new Date(), loaded = false, scrollPending = 
 let repTasks = [], onceTasks = [], repLoaded = false, onceLoaded = false;
 let unsubRep = null, unsubOnce = null, range = null, fallbackAll = false, migrated = false;
 let coreByWeek = {}, coreUnsubs = {};
-let memoByDate = {}, memoUnsubs = {}, memoDs = '';
+let memoByDate = {}, memoAt = {}, memoUnsubs = {}, memoDs = '';
 let ctx = { id: null, date: '', repDays: new Set() };
 
 const pad = n => String(n).padStart(2,'0');
@@ -492,16 +492,30 @@ function stopCore(){ Object.values(coreUnsubs).forEach(u => u()); coreUnsubs = {
 function ensureMemo(){
   if (!user) return;
   const need = new Set([-1, 0, 1].map(n => ymd(addDays(base, n))));
-  Object.keys(memoUnsubs).forEach(k => { if (!need.has(k)) { memoUnsubs[k](); delete memoUnsubs[k]; delete memoByDate[k]; } });
+  Object.keys(memoUnsubs).forEach(k => { if (!need.has(k)) { memoUnsubs[k](); delete memoUnsubs[k]; delete memoByDate[k]; delete memoAt[k]; } });
   need.forEach(k => {
     if (memoUnsubs[k]) return;
     memoUnsubs[k] = userDoc().collection('dailyMemos').doc(k).onSnapshot(
-      d => { memoByDate[k] = d.exists ? (d.data().text || '') : ''; render(); },
+      d => {
+        const v = d.exists ? d.data({ serverTimestamps: 'estimate' }) : null;
+        memoByDate[k] = v ? (v.text || '') : '';
+        memoAt[k] = v && v.updatedAt ? v.updatedAt.toDate() : null;
+        render();
+      },
       e => console.error(e));
   });
 }
-function stopMemo(){ Object.values(memoUnsubs).forEach(u => u()); memoUnsubs = {}; memoByDate = {}; }
+function stopMemo(){ Object.values(memoUnsubs).forEach(u => u()); memoUnsubs = {}; memoByDate = {}; memoAt = {}; }
 const MEMO_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path class="f" d="M5 4h14a1 1 0 0 1 1 1v9l-6 6H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M14 20v-5a1 1 0 0 1 1-1h5"/><path d="M8 9h8M8 13h4"/></svg>';
+// 아이콘 툴팁: 메모 첫 줄(짧게) + 마지막 수정 시각
+function memoTip(ds){
+  const m = memoByDate[ds];
+  if (!m) return '메모 추가';
+  const first = (m.split('\n').find(l => l.trim()) || '').trim();
+  const a = memoAt[ds];
+  const when = a ? `${a.getMonth()+1}/${a.getDate()} ${pad(a.getHours())}:${pad(a.getMinutes())} 수정` : '';
+  return [first.length > 24 ? first.slice(0, 24) + '…' : first, when].filter(Boolean).join('\n');
+}
 let memoOrig = '';
 function openMemo(ds){
   memoDs = ds;
@@ -659,7 +673,7 @@ function render(){
     const rel = ds === todayS ? '<em>오늘</em>' : ds === tmr ? '<em class="g">내일</em>' : ds === yst ? '<em class="g">어제</em>' : '';
     ch += `<div class="chd ${cols>1&&i===-off?'sel':''}"><div class="dd ${wd===0?'sun':wd===6?'sat':''}">${d.getMonth()+1}/${d.getDate()} (${DK[wd]})${rel}</div>
       <div class="cwrap"><div class="core ${core?'':'empty'}">${core ? coreHtml(core) : '–'}</div>
-        <button class="memo-btn ${memo?'has':''}" onclick="openMemo('${ds}')" aria-label="메모" title="${memo ? esc(memo.slice(0,120)) : '메모 추가'}">${MEMO_SVG}</button></div></div>`;
+        <button class="memo-btn ${memo?'has':''}" onclick="openMemo('${ds}')" aria-label="메모" title="${esc(memoTip(ds))}">${MEMO_SVG}</button></div></div>`;
   });
   colHead.innerHTML = ch;
 
