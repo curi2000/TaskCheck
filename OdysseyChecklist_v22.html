@@ -208,13 +208,13 @@ const LINKS = { home: 'index.html', planner: 'DailyPlanner_v7.html' };
 
 // 주간 핵심 업무 카테고리
 const CORE_TASK_CATEGORIES = [
+  { id: "7", label: "0.Sunday" },    // DB 키는 "7" 유지 (월~금 1~5, 토 6, 일 7). 한 주는 일요일부터 시작하므로 맨 위에 표시
   { id: "1", label: "1.Monday" },
   { id: "2", label: "2.Tuesday" },
   { id: "3", label: "3.Wednesday" },
   { id: "4", label: "4.Thursday" },
   { id: "5", label: "5.Friday" },
   { id: "6", label: "6.Saturday" },   // 기존 "6"(주말) 내용은 토요일로 유지
-  { id: "7", label: "7.Sunday" },
 ];
 
 // 요일별 루틴 (0=일 ... 6=토). 태스크 ID 순서(life1 → work → life2)는 기존 DB와 호환되어야 함

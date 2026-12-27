@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#1a365d">
+<title>e북 읽기</title>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("theme")||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light")}catch(e){}</script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/epub.js/0.3.93/epub.min.js"></script>
+<script>
+// Firebase 웹 apiKey는 비밀값이 아님 (실제 보안은 Firestore 보안 규칙이 담당)
+firebase.initializeApp({
+  apiKey: "AIzaSyCv9qO_dTwSXTACNjrjQ5H13h09JzJwN9A",
+  authDomain: "dailyroutine-ea1a1.firebaseapp.com",
+  projectId: "dailyroutine-ea1a1",
+  storageBucket: "dailyroutine-ea1a1.firebasestorage.app",
+  messagingSenderId: "389292492309",
+  appId: "1:389292492309:web:77dea07659d73391f3b01c"
+});
+const auth = firebase.auth(), db = firebase.firestore();
+db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
+</script>
+<style>
+:root{
+  --navy:#1a365d;--navy-md:#2a4a7f;--sky:#4299e1;--green:#38a169;--orange:#ed8936;
+  --bg:#eef2f7;--panel:#fff;--text:#2d3748;--muted:#718096;--border:#d6e4f0;--head:#1a365d;--accent:#2a4a7f;
+  --soft:#edf2f7;--soft2:#dbe5f1;--rbg:#fbfaf6;--danger-bg:#fff0f0;
+  --safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px);
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --navy:#2b4c80;--navy-md:#3d68a8;--bg:#0f1724;--panel:#1a2332;--text:#e2e8f0;--muted:#94a3b8;--border:#2d3b52;
+  --head:#e2e8f0;--accent:#90cdf4;--soft:#263246;--soft2:#33415a;--rbg:#141b27;--danger-bg:#3a2227;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',Arial,sans-serif;
+  background:var(--bg);color:var(--text);font-size:14px}
+body.lock{overflow:hidden}
+button,input{font-family:inherit;font-size:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+
+/* 로그인 */
+#login{display:none;max-width:340px;margin:70px auto;background:var(--panel);border-radius:18px;padding:28px 24px;text-align:center;box-shadow:0 10px 30px rgba(26,54,93,.12)}
+#login h2{color:var(--head);margin-bottom:18px;font-size:20px}
+#login input{width:100%;padding:13px 14px;margin-bottom:10px;border:1.5px solid var(--border);border-radius:12px;font-size:16px;outline:none;background:var(--panel);color:var(--text)}
+#login button{width:100%;padding:14px;border-radius:12px;background:linear-gradient(135deg,var(--navy-md),var(--navy));color:#fff;font-weight:700;font-size:16px}
+#loginMsg{color:#e53e3e;font-size:12px;margin-top:10px;min-height:16px}
+#app{display:none}
+
+/* 서재 */
+.page{max-width:1040px;margin:0 auto;padding:calc(12px + var(--safe-t)) 14px calc(30px + var(--safe-b))}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.bar h1{font-size:22px;color:var(--head)}
+.right{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.ico{height:34px;padding:0 12px;border-radius:10px;background:var(--soft);color:var(--accent);font-size:12px;font-weight:700;text-decoration:none;display:inline-flex;align-items:center;flex-shrink:0}
+.ico:active{background:var(--soft2)}
+.pri{background:linear-gradient(135deg,var(--navy-md),var(--navy));color:#fff}
+#shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.book{position:relative;display:flex;gap:12px;background:var(--panel);border-radius:16px;padding:12px;box-shadow:0 2px 8px rgba(26,54,93,.08);cursor:pointer}
+.book:active{transform:scale(.99)}
+.cv{width:64px;height:92px;border-radius:6px;flex-shrink:0;background:linear-gradient(135deg,var(--navy-md),var(--navy));display:flex;align-items:center;justify-content:center;font-size:26px;overflow:hidden}
+.cv img{width:100%;height:100%;object-fit:cover}
+.bi{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:4px}
+.bt{font-size:16px;font-weight:700;color:var(--head);line-height:1.35;word-break:keep-all;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;padding-right:22px}
+.ba{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bp{height:6px;border-radius:3px;background:var(--soft);overflow:hidden;margin-top:4px}
+.bp i{display:block;height:100%;background:linear-gradient(90deg,#68d391,var(--green))}
+.bm{font-size:11px;color:var(--muted)}
+.bx{position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:8px;color:var(--muted);font-size:14px}
+.bx:hover{background:var(--danger-bg);color:#e53e3e}
+.empty{grid-column:1/-1;text-align:center;color:var(--muted);padding:60px 10px;line-height:1.8}
+
+/* 진행 표시 */
+#busyBox{display:none;position:fixed;inset:0;z-index:90;background:rgba(15,30,55,.55);align-items:center;justify-content:center;padding:20px}
+#busyBox.on{display:flex}
+.busy-in{background:var(--panel);border-radius:16px;padding:22px 24px;width:min(340px,100%);text-align:center}
+#busyMsg{font-size:14px;margin-bottom:12px;word-break:break-all}
+.busy-bar{height:8px;border-radius:4px;background:var(--soft);overflow:hidden}
+#busyFill{height:100%;width:0;background:linear-gradient(90deg,#68d391,var(--green));transition:width .2s}
+
+/* 리더 */
+#reader{display:none;position:fixed;inset:0;z-index:60;flex-direction:column;background:var(--rbg)}
+#reader.on{display:flex}
+.rbar{display:flex;align-items:center;gap:6px;padding:calc(8px + var(--safe-t)) 10px 8px;background:var(--panel);box-shadow:0 1px 8px rgba(26,54,93,.12);flex-shrink:0}
+#rTitle{flex:1;min-width:0;font-weight:700;color:var(--head);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+#stage{flex:1;min-height:0;position:relative;width:100%;max-width:780px;margin:0 auto}
+#viewer{width:100%;height:100%}
+.zone{position:absolute;top:0;bottom:0;width:22%;z-index:2}
+#zl{left:0}#zr{right:0}
+.rfoot{display:flex;align-items:center;gap:10px;padding:8px 12px calc(8px + var(--safe-b));background:var(--panel);flex-shrink:0}
+.rfoot .nv{width:44px;height:38px;border-radius:12px;background:var(--soft);color:var(--head);font-size:22px;line-height:1}
+.rfoot .nv:active{background:var(--soft2)}
+.rprog{flex:1;height:6px;border-radius:3px;background:var(--soft);overflow:hidden;max-width:520px;margin:0 auto}
+#rfill{height:100%;width:0;background:linear-gradient(90deg,#68d391,var(--green))}
+#rpct{font-size:12px;font-weight:700;color:var(--green);min-width:38px;text-align:right}
+#toc{display:none;position:absolute;inset:0;z-index:5;background:rgba(15,30,55,.5)}
+#toc.on{display:block}
+.toc-in{position:absolute;top:0;bottom:0;left:0;width:min(340px,86%);background:var(--panel);overflow-y:auto;padding:calc(12px + var(--safe-t)) 0 calc(12px + var(--safe-b))}
+.toc-in h4{padding:6px 14px 10px;color:var(--head);font-size:15px}
+.ti{display:block;width:100%;text-align:left;padding:10px 14px;font-size:14px;color:var(--text);border-top:1px solid var(--border);line-height:1.4}
+.ti:hover{background:var(--soft)}
+@media(max-width:560px){#shelf{grid-template-columns:1fr}.bar h1{font-size:19px}}
+</style>
+</head>
+<body>
+
+<div id="login">
+  <h2>📚 e북 읽기</h2>
+  <input type="email" id="email" placeholder="이메일 주소" autocomplete="username">
+  <input type="password" id="pw" placeholder="비밀번호" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
+  <button onclick="doLogin()">로그인</button>
+  <div id="loginMsg"></div>
+</div>
+
+<div id="app">
+  <div class="page">
+    <div class="bar">
+      <h1>📚 e북 읽기</h1>
+      <div class="right">
+        <button class="ico pri" onclick="file.click()">＋ 책 올리기</button>
+        <a class="ico" id="lnkHome" href="index.html">홈</a>
+        <a class="ico" id="lnkRoutine" href="OdysseyChecklist_v22.html">루틴</a>
+        <a class="ico" id="lnkPlanner" href="DailyPlanner_v7.html">일과</a>
+        <button class="ico" id="themeBtn" onclick="toggleTheme()" aria-label="테마 변경">🌙</button>
+        <button class="ico" onclick="auth.signOut()">로그아웃</button>
+      </div>
+    </div>
+    <input type="file" id="file" accept=".epub,application/epub+zip" hidden>
+    <div id="shelf"></div>
+  </div>
+</div>
+
+<div id="reader">
+  <div class="rbar">
+    <button class="ico" onclick="closeReader()">‹ 목록</button>
+    <span id="rTitle"></span>
+    <button class="ico" onclick="openToc()">목차</button>
+    <button class="ico" onclick="setFs(-10)" aria-label="글자 작게">A−</button>
+    <button class="ico" onclick="setFs(10)" aria-label="글자 크게">A＋</button>
+    <button class="ico" id="themeBtn2" onclick="toggleTheme()" aria-label="테마 변경">🌙</button>
+  </div>
+  <div id="stage">
+    <div id="viewer"></div>
+    <div class="zone" id="zl"></div><div class="zone" id="zr"></div>
+    <div id="toc"><div class="toc-in"><h4>목차</h4><div id="tocList"></div></div></div>
+  </div>
+  <div class="rfoot">
+    <button class="nv" onclick="flip(-1)" aria-label="이전 쪽">‹</button>
+    <div class="rprog"><div id="rfill"></div></div>
+    <span id="rpct">0%</span>
+    <button class="nv" onclick="flip(1)" aria-label="다음 쪽">›</button>
+  </div>
+</div>
+
+<div id="busyBox"><div class="busy-in"><div id="busyMsg"></div><div class="busy-bar"><div id="busyFill"></div></div></div></div>
+
+<script>
+// 다른 페이지 바로가기 (파일명이 바뀌면 여기만 수정)
+const LINKS = { home: 'index.html', routine: 'OdysseyChecklist_v22.html', planner: 'DailyPlanner_v7.html' };
+const CHUNK = 900 * 1000;     // Firestore 문서 1개 한도(1MiB) 안에서 EPUB을 조각내 저장
+const FONT = "'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif";
+const FV = firebase.firestore.FieldValue;
+const ls = { get: k => { try { return localStorage.getItem(k); } catch(e){ return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch(e){} } };
+let user = null, books = [], cur = null, saveT = null;
+let fs = +(ls.get('ebookFs') || 100);
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = i => String(i).padStart(4, '0');
+const theme = () => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+const booksRef = () => db.collection('users').doc(user.uid).collection('ebooks');
+
+// ── 인증 ──
+async function doLogin(){
+  try { await auth.signInWithEmailAndPassword(email.value.trim(), pw.value); }
+  catch(e){ loginMsg.textContent = '이메일 또는 비밀번호를 확인하세요.'; }
+}
+auth.onAuthStateChanged(u => {
+  user = u;
+  login.style.display = u ? 'none' : 'block';
+  app.style.display = u ? 'block' : 'none';
+  if (u) loadShelf(); else { books = []; paintShelf(); }
+});
+
+// ── 테마 (다른 페이지와 같은 설정 공유) ──
+function paintTheme(){
+  const t = theme();
+  themeBtn.textContent = themeBtn2.textContent = t === 'dark' ? '☀️' : '🌙';
+  document.querySelector('meta[name=theme-color]').content = t === 'dark' ? '#0f1724' : '#1a365d';
+  if (cur) cur.rend.themes.select(t);
+}
+function toggleTheme(){
+  const t = theme() === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = t; ls.set('theme', t); paintTheme();
+}
+
+// ── 진행 표시 ──
+function setBusy(msg, ratio){
+  busyBox.classList.toggle('on', !!msg);
+  if (msg) { busyMsg.textContent = msg; busyFill.style.width = Math.round((ratio || 0) * 100) + '%'; }
+}
+
+// ── 서재 ──
+async function loadShelf(){
+  try {
+    const snap = await booksRef().orderBy('createdAt', 'desc').get();
+    books = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  } catch(e){ console.error(e); books = []; }
+  paintShelf();
+}
+function paintShelf(){
+  if (!books.length) {
+    shelf.innerHTML = '<div class="empty">아직 올린 책이 없습니다.<br>오른쪽 위 <b>＋ 책 올리기</b>로 .epub 파일을 올려 보세요.</div>';
+    return;
+  }
+  shelf.innerHTML = books.map(b => {
+    const ready = b.status === 'ready', pct = Math.round((b.pct || 0) * 100);
+    const lr = b.lastRead && b.lastRead.toDate ? b.lastRead.toDate() : null;
+    const meta = !ready ? '⚠ 업로드가 완료되지 않았습니다 (삭제 후 다시 올려 주세요)'
+      : `${pct}% 읽음${lr ? ` · ${lr.getMonth()+1}/${lr.getDate()}` : ''} · ${(b.size / 1048576).toFixed(1)}MB`;
+    return `<div class="book" onclick="openBook('${b.id}')">
+      <div class="cv">${b.cover ? `<img src="${esc(b.cover)}" alt="">` : '📖'}</div>
+      <div class="bi"><div class="bt">${esc(b.title)}</div><div class="ba">${esc(b.author || '')}</div>
+        <div class="bp"><i style="width:${pct}%"></i></div><div class="bm">${meta}</div></div>
+      <button class="bx" onclick="event.stopPropagation();removeBook('${b.id}')" aria-label="삭제">✕</button></div>`;
+  }).join('');
+}
+
+// ── 업로드 (EPUB → 900KB 조각으로 users/{uid}/ebooks/{id}/chunks/ 에 저장) ──
+async function getCover(b){
+  try {
+    const url = await b.coverUrl(); if (!url) return '';
+    const img = new Image(); img.src = url; await img.decode();
+    const w = 160, h = Math.round(img.naturalHeight * w / img.naturalWidth);
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    c.getContext('2d').drawImage(img, 0, 0, w, h);
+    return c.toDataURL('image/jpeg', 0.7);
+  } catch(e){ return ''; }
+}
+file.onchange = async () => {
+  const f = file.files[0]; file.value = '';
+  if (f) await uploadBook(f);
+};
+async function uploadBook(f){
+  if (!/\.epub$/i.test(f.name)) { alert('.epub 파일만 올릴 수 있습니다.'); return; }
+  if (f.size > 30 * 1048576 && !confirm(`파일이 큽니다 (${(f.size/1048576).toFixed(1)}MB). 계속할까요?`)) return;
+  setBusy('책 정보를 읽는 중…', 0);
+  let ref = null, n = 0;
+  try {
+    const buf = await f.arrayBuffer();
+    let title = f.name.replace(/\.epub$/i, ''), author = '', cover = '';
+    try {
+      const b = ePub(buf); await b.ready;
+      const md = await b.loaded.metadata;
+      title = (md.title || title).trim(); author = (md.creator || '').trim(); cover = await getCover(b);
+      b.destroy();
+    } catch(e){ console.warn('metadata', e); }
+    const bytes = new Uint8Array(buf);
+    n = Math.ceil(bytes.length / CHUNK);
+    ref = booksRef().doc();
+    await ref.set({ title, author, cover, size: bytes.length, chunks: n, status: 'uploading', pct: 0, createdAt: FV.serverTimestamp() });
+    for (let i = 0; i < n; i++) {
+      setBusy(`업로드 중… ${i + 1}/${n}`, i / n);
+      await ref.collection('chunks').doc(pad(i)).set({
+        i, data: firebase.firestore.Blob.fromUint8Array(bytes.subarray(i * CHUNK, (i + 1) * CHUNK))
+      });
+    }
+    await ref.update({ status: 'ready' });
+    setBusy('');
+    await loadShelf();
+  } catch(e){
+    console.error(e); setBusy('');
+    alert('업로드 실패: ' + e.message);
+    if (ref) await deleteBook(ref.id, n).catch(() => {});
+    loadShelf();
+  }
+}
+async function deleteBook(id, n){
+  const ref = booksRef().doc(id), batch = db.batch();
+  for (let i = 0; i < n; i++) batch.delete(ref.collection('chunks').doc(pad(i)));
+  batch.delete(ref);
+  await batch.commit();
+}
+async function removeBook(id){
+  const b = books.find(x => x.id === id); if (!b) return;
+  if (!confirm(`'${b.title}' 책을 삭제할까요?`)) return;
+  try { await deleteBook(id, b.chunks || 0); await loadShelf(); }
+  catch(e){ alert('삭제 실패: ' + e.message); }
+}
+
+// ── 읽기 ──
+async function openBook(id){
+  const b = books.find(x => x.id === id); if (!b) return;
+  if (b.status !== 'ready') { alert('업로드가 완료되지 않은 책입니다. 삭제 후 다시 올려 주세요.'); return; }
+  setBusy('책을 불러오는 중…', 0);
+  try {
+    let got = 0;
+    const parts = await Promise.all(Array.from({ length: b.chunks }, (_, i) =>
+      booksRef().doc(id).collection('chunks').doc(pad(i)).get().then(d => {
+        setBusy(`책을 불러오는 중… ${++got}/${b.chunks}`, got / b.chunks);
+        return d.data().data.toUint8Array();
+      })));
+    const all = new Uint8Array(b.size); let o = 0;
+    parts.forEach(p => { all.set(p, o); o += p.length; });
+    startReader(all.buffer, b);
+    setBusy('');
+  } catch(e){ console.error(e); setBusy(''); alert('책을 불러오지 못했습니다: ' + e.message); }
+}
+function regThemes(r){
+  r.themes.register('light', { body: { background: '#fbfaf6 !important', color: '#222 !important' }, a: { color: '#2b6cb0 !important' } });
+  r.themes.register('dark', {
+    body: { background: '#141b27 !important', color: '#d8dee9 !important' },
+    'p,div,span,li,td,th,blockquote,h1,h2,h3,h4,h5,h6': { color: '#d8dee9 !important' },
+    a: { color: '#90cdf4 !important' }
+  });
+}
+function startReader(buf, b){
+  reader.classList.add('on'); document.body.classList.add('lock');
+  rTitle.textContent = b.title;
+  const book = ePub(buf);
+  const rend = book.renderTo(viewer, { width: '100%', height: '100%', flow: 'paginated', spread: 'none' });
+  cur = { b, book, rend, pct: b.pct || 0 };
+  regThemes(rend);
+  rend.themes.select(theme());
+  rend.themes.fontSize(fs + '%');
+  rend.themes.font(FONT);
+  rend.themes.override('line-height', '1.8', true);
+  rend.display(b.cfi || undefined);
+  rend.on('relocated', onReloc);
+  rend.on('keyup', onKey);
+  let tx = 0;
+  rend.on('touchstart', e => { tx = e.changedTouches[0].screenX; });
+  rend.on('touchend', e => { const dx = e.changedTouches[0].screenX - tx; if (Math.abs(dx) > 50) flip(dx < 0 ? 1 : -1); });
+  book.loaded.navigation.then(n => { tocList.innerHTML = tocHtml(n.toc); }).catch(() => {});
+  paintTheme();
+}
+function onReloc(loc){
+  const s = loc.start, len = Math.max(1, cur.book.spine.length);
+  const pct = Math.min(1, (s.index + (s.displayed.page - 1) / Math.max(1, s.displayed.total)) / len);
+  cur.pct = pct; cur.cfi = s.cfi;
+  rfill.style.width = Math.round(pct * 100) + '%'; rpct.textContent = Math.round(pct * 100) + '%';
+  clearTimeout(saveT); saveT = setTimeout(savePos, 1500);
+}
+function savePos(){
+  if (!cur || !cur.cfi) return;
+  clearTimeout(saveT);
+  cur.b.cfi = cur.cfi; cur.b.pct = cur.pct;
+  booksRef().doc(cur.b.id).update({ cfi: cur.cfi, pct: cur.pct, lastRead: FV.serverTimestamp() }).catch(e => console.error(e));
+}
+function flip(n){ if (cur) n > 0 ? cur.rend.next() : cur.rend.prev(); }
+function onKey(e){
+  if (!cur) return;
+  if (e.key === 'ArrowRight' || e.key === ' ') flip(1);
+  else if (e.key === 'ArrowLeft') flip(-1);
+  else if (e.key === 'Escape') { if (toc.classList.contains('on')) toc.classList.remove('on'); else closeReader(); }
+}
+document.addEventListener('keyup', onKey);
+function setFs(d){
+  fs = Math.min(200, Math.max(70, fs + d)); ls.set('ebookFs', fs);
+  if (cur) cur.rend.themes.fontSize(fs + '%');
+}
+function tocHtml(items, lv = 0){
+  return (items || []).map(it =>
+    `<button class="ti" style="padding-left:${14 + lv * 16}px" data-h="${esc(it.href)}">${esc((it.label || '').trim())}</button>${it.subitems ? tocHtml(it.subitems, lv + 1) : ''}`).join('');
+}
+function openToc(){ toc.classList.add('on'); }
+toc.onclick = e => {
+  const b = e.target.closest('.ti');
+  if (b && cur) cur.rend.display(b.dataset.h);
+  if (b || e.target === toc) toc.classList.remove('on');
+};
+function closeReader(){
+  if (!cur) return;
+  savePos();
+  try { cur.rend.destroy(); cur.book.destroy(); } catch(e){}
+  cur = null; viewer.innerHTML = ''; toc.classList.remove('on'); tocList.innerHTML = '';
+  reader.classList.remove('on'); document.body.classList.remove('lock');
+  paintShelf();
+}
+zl.onclick = () => flip(-1);
+zr.onclick = () => flip(1);
+let sx = 0;
+stage.addEventListener('touchstart', e => { sx = e.changedTouches[0].screenX; }, { passive: true });
+stage.addEventListener('touchend', e => { if (toc.classList.contains('on')) return; const dx = e.changedTouches[0].screenX - sx; if (Math.abs(dx) > 50) flip(dx < 0 ? 1 : -1); }, { passive: true });
+window.addEventListener('pagehide', savePos);
+
+lnkHome.href = LINKS.home; lnkRoutine.href = LINKS.routine; lnkPlanner.href = LINKS.planner;
+paintTheme();
+</script>
+</body>
+</html>
