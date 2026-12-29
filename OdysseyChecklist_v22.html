@@ -140,7 +140,6 @@ body{font-family:'IBM Plex Sans KR',sans-serif;background:var(--bg);color:var(--
 .task-item.done{text-decoration:line-through;background:var(--done-bg);color:var(--done-txt);opacity:.75}
 .task-num{font-size:9px;color:var(--muted);min-width:12px}
 .task-name{flex:1}
-.task-time{font-size:9px;color:var(--muted)}
 
 /* 모바일 카드 */
 #mobileView{display:none}
@@ -160,7 +159,6 @@ body{font-family:'IBM Plex Sans KR',sans-serif;background:var(--bg);color:var(--
 .day-group.g-life1 .day-group-label,.day-group.g-life2 .day-group-label{color:var(--green)}
 .day-group.g-work .day-group-label{color:var(--navy-md)}
 .day-card .task-item{font-size:14px;padding:6px}
-.day-card .task-time{font-size:10px}
 
 /* 편집 모달 */
 #modalBg{display:none;position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.45);align-items:center;justify-content:center;padding:12px}
@@ -349,7 +347,7 @@ const START_DATE = new Date(2025, 11, 28);
 // ─── 전역 변수 ──────────────────────────────────────────
 let currentUser = null;
 let currentWeek = 1;
-let taskProgress = {};          // 현재 주차 { taskId: {completed,time} }
+let taskProgress = {};          // 현재 주차 { taskId: {completed} }
 let coreTaskData = {};
 let planByYear = {};            // { 2026: {year, work, personal} }
 let targetYear = new Date().getFullYear();
@@ -364,7 +362,6 @@ const GROUP_LABELS = { life1:"Morning", work:"Work", life2:"Night" };
 // ─── 유틸 ──────────────────────────────────────────────
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad2 = n => String(n).padStart(2,'0');
-const nowTime = () => { const n = new Date(); return `${pad2(n.getHours())}:${pad2(n.getMinutes())}`; };
 const formatDate = d => `${d.getMonth()+1}/${d.getDate()}`;
 const userRef = () => db.collection('users').doc(currentUser.uid);
 
@@ -675,8 +672,7 @@ function taskItemHtml(day, grpIdx, tIdx, task) {
   const tid = `${currentWeek}-${day}_task${globalIdx}`;
   const prog = taskProgress[tid] || {};
   return `<div class="task-item ${prog.completed ? 'done' : ''}" id="ti_${tid}" onclick="toggleTask('${tid}',${day})">
-    <span class="task-num">${globalIdx+1}.</span><span class="task-name">${esc(task)}</span>
-    <span class="task-time">${esc(prog.time || '')}</span></div>`;
+    <span class="task-num">${globalIdx+1}.</span><span class="task-name">${esc(task)}</span></div>`;
 }
 
 function renderTableHeader() {
@@ -751,15 +747,12 @@ async function toggleTask(tid, day) {
   try {
     if (el.classList.contains('done')) {
       el.classList.remove('done');
-      el.querySelector('.task-time').textContent = '';
       delete taskProgress[tid];
       await ref.delete();                       // 빈 문서를 남기지 않고 삭제
     } else {
-      const now = nowTime();
       el.classList.add('done');
-      el.querySelector('.task-time').textContent = now;
-      taskProgress[tid] = { completed: true, time: now };
-      await ref.set({ completed: true, time: now });
+      taskProgress[tid] = { completed: true };
+      await ref.set({ completed: true });
     }
   } catch (e) { console.error(e); alert('저장 실패: 다시 시도하세요.'); }
   updateDayCounter(day);
